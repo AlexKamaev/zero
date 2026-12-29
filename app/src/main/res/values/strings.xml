@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Zero</string>
+    <string name="allow_usage">Allow usage access</string>
+    <string name="set_home">Set as default launcher</string>
+    <string name="no_apps">No apps available</string>
+    <string name="launch_error">Couldn’t open %1$s</string>
+    <string name="settings_error">Couldn’t open system settings</string>
+    <string name="armenia">Armenia</string>
+    <string name="russia">Russia</string>
+    <string name="automatic">Auto</string>
+    <string name="vpn" translatable="false">VPN</string>
+    <string name="connect_vpn">Connect VPN</string>
+    <string name="disconnect_vpn">Disconnect VPN</string>
+    <string name="group_communication">Communication</string>
+    <string name="group_finance">Finance</string>
+    <string name="group_travel">Maps and travel</string>
+    <string name="group_shopping">Shopping</string>
+    <string name="group_media">Media</string>
+    <string name="group_other">Other</string>
+    <string name="camera">Camera</string>
+    <string name="calculator">Calculator</string>
+    <string name="chrome" translatable="false">Chrome</string>
+    <string name="youtube" translatable="false">YouTube</string>
+    <string name="gallery">Gallery</string>
+    <string name="calendar_app">Calendar</string>
+    <string name="phone">Phone</string>
+    <string name="messages">Messages</string>
+    <string name="favorites">Favorites</string>
+    <string name="agenda">Events and reminders</string>
+    <string name="calendar_upcoming">Upcoming events</string>
+    <string name="tomorrow">Tomorrow</string>
+    <string name="calendar_event">Calendar event</string>
+    <string name="all_day">All day</string>
+    <string name="reminders">Reminders</string>
+    <string name="reminder">Reminder</string>
+    <string name="agenda_entry">%1$s, %2$s</string>
+    <string name="agenda_open_failed">Couldn’t open the event or reminder</string>
+    <string name="allow_calendar">Allow calendar access</string>
+    <string name="calendar_enabled">Calendar access enabled</string>
+    <string name="allow_reminders">Enable reminder notifications</string>
+    <string name="reminders_enabled">Manage reminder access</string>
+    <string name="reminder_service">Zero reminders</string>
+    <string name="reminder_explanation">Zero shows active notifications from Samsung Reminder and Google Tasks.</string>
+    <string name="torch">Flashlight</string>
+    <string name="torch_on">Turn off flashlight</string>
+    <string name="torch_unavailable">Flashlight unavailable</string>
+    <string name="all_apps">All apps</string>
+    <string name="launcher_settings">Zero settings</string>
+    <string name="phone_settings">Phone settings</string>
+    <string name="search_apps">Search apps</string>
+    <string name="no_search_results">No matching apps</string>
+    <string name="back">Back to home screen</string>
+    <string name="country">Country</string>
+    <string name="country_auto">%1$s · Auto</string>
+    <string name="collapse">Collapse</string>
+    <string name="more_apps">%1$d more</string>
+    <string name="usage_explanation">Usage access lets Zero group the apps you open by country and rank them within each group.</string>
+    <string name="usage_enabled">Usage access enabled</string>
+    <string name="home_enabled">Zero is the default home app</string>
+    <string name="vpn_connecting">Connecting VPN</string>
+    <string name="vpn_disconnecting">Disconnecting VPN</string>
+    <string name="vpn_connect_failed">VPN couldn’t connect</string>
+    <string name="vpn_disconnect_failed">VPN couldn’t disconnect</string>
+    <string name="vpn_client_unavailable">The hidemy.name VPN shortcut is unavailable</string>
+</resources>

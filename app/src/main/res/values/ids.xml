@@ -1,0 +1,5 @@
+<resources>
+    <item type="id" name="country_auto" />
+    <item type="id" name="country_am" />
+    <item type="id" name="country_ru" />
+</resources>
