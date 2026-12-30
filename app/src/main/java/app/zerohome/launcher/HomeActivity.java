@@ -36,6 +36,7 @@ import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.Space;
+import android.widget.Switch;
 import android.widget.Toast;
 
 import java.util.EnumMap;
@@ -92,7 +93,7 @@ public final class HomeActivity extends Activity {
     private Button allowCalendar;
     private Button allowReminders;
     private final List<ImageButton> dockIcons = new ArrayList<>();
-    private ImageButton torch;
+    private DockShortcuts dockShortcuts;
     private FrameLayout vpnContainer;
     private ImageButton vpn;
     private ProgressBar vpnProgress;
@@ -105,8 +106,9 @@ public final class HomeActivity extends Activity {
         history = new UsageHistory(getApplicationContext());
         apps = new AppScreens(this, ui, profiles, this::openApp,
                 () -> show(Page.HOME), () -> show(Page.SETTINGS));
+        apps.setFavoritesOnly(profiles.favoritesOnly());
         createContent();
-        actions = new QuickActions(this, this::reflectTorch);
+        actions = new QuickActions(this, dockShortcuts::setTorchEnabled);
         vpnControl = new VpnControl(this, this::reflectVpn);
         agenda = new AgendaMonitor(getApplicationContext(), LOADER, events -> {
             calendarEvents = events;
@@ -275,22 +277,22 @@ public final class HomeActivity extends Activity {
     private void createDock() {
         dock = ui.vertical();
         dock.setPaddingRelative(ui.dp(24), ui.dp(6), ui.dp(24), ui.dp(12));
+        dockShortcuts = new DockShortcuts(this, ui, profiles, () -> actions);
+        dockIcons.addAll(dockShortcuts.buttons());
         LinearLayout top = dockRow();
-        addIcon(top, R.drawable.ic_camera, R.string.camera, () -> actions.openCamera());
-        torch = addIcon(top, R.drawable.ic_torch, R.string.torch, () -> actions.toggleTorch());
-        addIcon(top, R.drawable.ic_calculator, R.string.calculator, () -> actions.openCalculator());
-        addIcon(top, R.drawable.ic_chrome, R.string.chrome, () -> actions.openChrome());
-        addIcon(top, R.drawable.ic_youtube, R.string.youtube, () -> actions.openYouTube());
-        addIcon(controlsAtEnd(top), R.drawable.ic_apps, R.string.all_apps, () -> show(Page.APPS));
+        top.addView(dockShortcuts.topRow());
+        ImageButton allApps = addIcon(controlsAtEnd(top), R.drawable.ic_apps, R.string.all_apps,
+                () -> show(Page.APPS));
+        allApps.setOnLongClickListener(view -> {
+            show(Page.APPS);
+            return true;
+        });
 
         LinearLayout bottom = dockRow();
         LinearLayout.LayoutParams bottomSize = (LinearLayout.LayoutParams) bottom.getLayoutParams();
         bottomSize.topMargin = ui.dp(5);
         bottom.setLayoutParams(bottomSize);
-        addIcon(bottom, R.drawable.ic_gallery, R.string.gallery, () -> actions.openGallery());
-        addIcon(bottom, R.drawable.ic_calendar, R.string.calendar_app, () -> actions.openCalendar());
-        addIcon(bottom, R.drawable.ic_phone, R.string.phone, () -> actions.openPhone());
-        addIcon(bottom, R.drawable.ic_messages, R.string.messages, () -> actions.openMessages());
+        bottom.addView(dockShortcuts.bottomRow());
         LinearLayout bottomControls = controlsAtEnd(bottom);
         addIcon(bottomControls, R.drawable.ic_settings, R.string.phone_settings,
                 () -> openSettings(Settings.ACTION_SETTINGS));
@@ -336,8 +338,11 @@ public final class HomeActivity extends Activity {
         if (width <= 0) {
             return;
         }
-        int iconSize = Math.min(ui.dp(52), Math.max(ui.dp(32), (width - ui.dp(31)) / 6));
-        int margin = Math.min(ui.dp(24), Math.max(ui.dp(3), (width - iconSize * 6 - ui.dp(25)) / 2));
+        int columns = DockShortcuts.TOP_ROW_SIZE + 1;
+        int gaps = (columns - 1) * ui.dp(5);
+        int minMargin = ui.dp(3);
+        int iconSize = Math.min(ui.dp(52), Math.max(1, (width - gaps - 2 * minMargin) / columns));
+        int margin = Math.min(ui.dp(24), Math.max(minMargin, (width - iconSize * columns - gaps) / 2));
         dock.setPaddingRelative(margin, ui.dp(6), margin, ui.dp(12));
         for (ImageButton button : dockIcons) {
             if (button != vpn) {
@@ -386,6 +391,23 @@ public final class HomeActivity extends Activity {
             addCountryOption(mode, mode.label);
         }
         fields.addView(countryOptions);
+        Switch favoritesOnly = new Switch(this);
+        favoritesOnly.setText(R.string.favorites_only);
+        favoritesOnly.setTextSize(16);
+        favoritesOnly.setMinHeight(ui.dp(48));
+        favoritesOnly.setChecked(profiles.favoritesOnly());
+        favoritesOnly.setOnCheckedChangeListener((view, enabled) -> {
+            profiles.setFavoritesOnly(enabled);
+            apps.setFavoritesOnly(enabled);
+        });
+        fields.addView(favoritesOnly);
+        Button resetDock = ui.button(16, Color.WHITE);
+        resetDock.setText(R.string.reset_dock);
+        resetDock.setOnClickListener(view -> {
+            dockShortcuts.restoreDefault();
+            Toast.makeText(this, R.string.dock_reset, Toast.LENGTH_SHORT).show();
+        });
+        fields.addView(resetDock);
         setHome = ui.button(16, Color.WHITE);
         setHome.setOnClickListener(view -> requestHomeRole());
         fields.addView(setHome);
@@ -465,11 +487,6 @@ public final class HomeActivity extends Activity {
         }
     }
 
-    private void reflectTorch(boolean on) {
-        torch.setBackground(ui.pill(on));
-        torch.setContentDescription(getString(on ? R.string.torch_on : R.string.torch));
-    }
-
     private void reflectVpn() {
         if (vpnControl == null) {
             return;
@@ -498,8 +515,8 @@ public final class HomeActivity extends Activity {
         apps.home().setVisibility(target == Page.HOME ? View.VISIBLE : View.GONE);
         apps.drawer().setVisibility(target == Page.APPS ? View.VISIBLE : View.GONE);
         settings.setVisibility(target == Page.SETTINGS ? View.VISIBLE : View.GONE);
-        if (target == Page.APPS && previous != Page.SETTINGS) {
-            apps.prepareDrawer();
+        if (target == Page.APPS) {
+            apps.prepareDrawer(previous != Page.SETTINGS);
         } else if (target == Page.SETTINGS) {
             refreshSettings();
         }
@@ -551,11 +568,23 @@ public final class HomeActivity extends Activity {
     }
 
     private void openApp(AppCatalog.App app) {
-        try {
-            startActivity(Intent.makeMainActivity(app.component()));
-        } catch (ActivityNotFoundException | SecurityException unavailable) {
-            Toast.makeText(this, getString(R.string.launch_error, app.label()), Toast.LENGTH_SHORT).show();
+        Intent shortcut = Intent.makeMainActivity(app.component());
+        if (startApp(shortcut)) {
+            return;
+        }
+        Intent fallback = getPackageManager().getLaunchIntentForPackage(app.component().getPackageName());
+        if (fallback == null || app.component().equals(fallback.getComponent()) || !startApp(fallback)) {
+            Toast.makeText(this, getString(R.string.launch_error, profiles.shortcutName(app)), Toast.LENGTH_SHORT).show();
             refreshApps();
+        }
+    }
+
+    private boolean startApp(Intent intent) {
+        try {
+            startActivity(intent);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            return false;
         }
     }
 

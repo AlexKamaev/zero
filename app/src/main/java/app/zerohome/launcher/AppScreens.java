@@ -1,11 +1,13 @@
 package app.zerohome.launcher;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.ContentUris;
 import android.content.Intent;
 import android.graphics.Color;
+import android.net.Uri;
 import android.provider.CalendarContract;
 import android.text.Editable;
 import android.text.TextUtils;
@@ -14,7 +16,9 @@ import android.text.format.DateFormat;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -22,6 +26,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.text.Collator;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -32,7 +37,6 @@ import java.util.Date;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -55,18 +59,21 @@ final class AppScreens {
     private final ScrollView drawerScroll;
     private final LinearLayout results;
     private final EditText search;
-
     private List<AppCatalog.App> apps = Collections.emptyList();
+    private List<AppCatalog.App> searchMatches = Collections.emptyList();
     private Map<HomeProfiles.Country, Map<String, Integer>> ranks = Collections.emptyMap();
+    private Map<HomeProfiles.Country, List<String>> rankOrders = Collections.emptyMap();
     private Map<String, Integer> initialRank = Collections.emptyMap();
     private HomeProfiles.Country country = HomeProfiles.Country.ARMENIA;
     private boolean loaded;
     private boolean starterFavorites;
+    private boolean favoritesOnly;
     private View favoritesHeading;
     private List<AgendaMonitor.Event> events = Collections.emptyList();
     private List<ReminderListener.Reminder> reminders = Collections.emptyList();
     private LocalDate agendaDate;
     private ZoneId agendaZone;
+    private boolean agendaExpanded;
 
     AppScreens(Activity activity, ZeroViews ui, HomeProfiles profiles,
                Consumer<AppCatalog.App> open, Runnable back, Runnable settings) {
@@ -87,7 +94,6 @@ final class AppScreens {
         home.addView(firstScreen);
 
         drawer = ui.vertical();
-        drawer.setFocusableInTouchMode(true);
         LinearLayout drawerHeader = pageTitle(activity, ui, R.string.all_apps, back);
         View setup = ui.icon(R.drawable.ic_adjust, R.string.launcher_settings);
         setup.setOnClickListener(view -> settings.run());
@@ -120,6 +126,19 @@ final class AppScreens {
             }
             @Override public void afterTextChanged(Editable value) {}
         });
+        search.setOnEditorActionListener((view, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEARCH) {
+                return false;
+            }
+            if (!search.getText().toString().trim().isEmpty() && !searchMatches.isEmpty()) {
+                activity.getSystemService(InputMethodManager.class)
+                        .hideSoftInputFromWindow(search.getWindowToken(), 0);
+                if (searchMatches.size() == 1) {
+                    open.accept(searchMatches.get(0));
+                }
+            }
+            return true;
+        });
     }
 
     static LinearLayout pageTitle(Activity activity, ZeroViews ui, int title, Runnable back) {
@@ -145,18 +164,27 @@ final class AppScreens {
         return drawer;
     }
 
-    void prepareDrawer() {
-        search.setText("");
-        drawer.requestFocus();
-        drawerScroll.scrollTo(0, 0);
+    void prepareDrawer(boolean resetSearch) {
+        if (resetSearch) {
+            search.setText("");
+            drawerScroll.scrollTo(0, 0);
+        }
+        search.requestFocus();
+        search.post(() -> {
+            if (search.isShown() && search.hasFocus()) {
+                activity.getSystemService(InputMethodManager.class).showSoftInput(search, 0);
+            }
+        });
     }
 
     void update(List<AppCatalog.App> updated, UsageHistory.Ranking ranking) {
         boolean start = !updated.isEmpty() && profiles.useStarterFavorites();
         if (!loaded || !apps.equals(updated) || !ranks.equals(ranking.countries())
-                || !initialRank.equals(ranking.initial()) || starterFavorites != start) {
+                || !rankOrders.equals(ranking.orders()) || !initialRank.equals(ranking.initial())
+                || starterFavorites != start) {
             apps = updated;
             ranks = ranking.countries();
+            rankOrders = ranking.orders();
             initialRank = ranking.initial();
             starterFavorites = start;
             loaded = true;
@@ -173,6 +201,14 @@ final class AppScreens {
         }
     }
 
+    void setFavoritesOnly(boolean enabled) {
+        if (favoritesOnly != enabled) {
+            favoritesOnly = enabled;
+            renderHome();
+            home.scrollTo(0, 0);
+        }
+    }
+
     void updateAgenda(List<AgendaMonitor.Event> calendar, List<ReminderListener.Reminder> notifications) {
         ZoneId zone = ZoneId.systemDefault();
         LocalDate today = LocalDate.now(zone);
@@ -184,36 +220,65 @@ final class AppScreens {
         reminders = notifications;
         agendaDate = today;
         agendaZone = zone;
+        if (events.size() <= 1) {
+            agendaExpanded = false;
+        }
+        renderAgenda();
+    }
+
+    private void renderAgenda() {
         agenda.removeAllViews();
         if (events.isEmpty() && reminders.isEmpty()) {
             agenda.setVisibility(View.GONE);
             return;
         }
         agenda.setVisibility(View.VISIBLE);
-        int heading = events.isEmpty() ? R.string.reminders
-                : reminders.isEmpty() ? R.string.calendar_upcoming : R.string.agenda;
-        agenda.addView(sectionTitle(heading));
-        for (ReminderListener.Reminder reminder : reminders) {
-            addAgendaRow(reminder.title(), activity.getString(R.string.reminder), () -> openReminder(reminder));
+        if (!reminders.isEmpty()) {
+            agenda.addView(sectionTitle(events.isEmpty() ? R.string.reminders : R.string.agenda));
         }
+        for (ReminderListener.Reminder reminder : reminders) {
+            agenda.addView(agendaRow(reminder.title(), activity.getString(R.string.reminder),
+                    () -> openReminder(reminder)));
+        }
+        int visibleEvents = agendaExpanded ? events.size() : Math.min(events.size(), 1);
         var timeFormat = DateFormat.getTimeFormat(activity);
         var dateFormat = DateFormat.getMediumDateFormat(activity);
-        for (AgendaMonitor.Event event : events) {
+        for (int i = 0; i < visibleEvents; i++) {
+            AgendaMonitor.Event event = events.get(i);
             String title = TextUtils.isEmpty(event.title()) ? activity.getString(R.string.calendar_event) : event.title();
             String detail = event.allDay() ? activity.getString(R.string.all_day)
                     : timeFormat.format(new Date(event.begin()));
             LocalDate eventDay = Instant.ofEpochMilli(event.begin())
-                    .atZone(event.allDay() ? ZoneOffset.UTC : zone).toLocalDate();
-            if (!today.equals(eventDay)) {
-                String date = eventDay.equals(today.plusDays(1)) ? activity.getString(R.string.tomorrow)
-                        : dateFormat.format(Date.from(eventDay.atStartOfDay(zone).toInstant()));
+                    .atZone(event.allDay() ? ZoneOffset.UTC : agendaZone).toLocalDate();
+            if (!agendaDate.equals(eventDay)) {
+                String date = eventDay.equals(agendaDate.plusDays(1)) ? activity.getString(R.string.tomorrow)
+                        : dateFormat.format(Date.from(eventDay.atStartOfDay(agendaZone).toInstant()));
                 detail = activity.getString(R.string.agenda_entry, date, detail);
             }
-            addAgendaRow(title, detail, () -> openEvent(event));
+            LinearLayout row = agendaRow(title, detail, () -> openEvent(event));
+            if (i == 0 && events.size() > 1) {
+                LinearLayout preview = new LinearLayout(activity);
+                preview.setGravity(Gravity.CENTER_VERTICAL);
+                preview.addView(row, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                Button toggle = ui.button(14, ZeroViews.MUTED);
+                toggle.setText(agendaExpanded ? activity.getString(R.string.collapse)
+                        : activity.getString(R.string.more_apps, events.size() - 1));
+                if (!agendaExpanded) {
+                    toggle.setContentDescription(activity.getString(R.string.show_more_events, events.size() - 1));
+                }
+                toggle.setOnClickListener(view -> {
+                    agendaExpanded = !agendaExpanded;
+                    renderAgenda();
+                });
+                preview.addView(toggle);
+                agenda.addView(preview);
+            } else {
+                agenda.addView(row);
+            }
         }
     }
 
-    private void addAgendaRow(String title, String detail, Runnable tap) {
+    private LinearLayout agendaRow(String title, String detail, Runnable tap) {
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(ui.dp(46));
@@ -230,7 +295,7 @@ final class AppScreens {
         row.setContentDescription(activity.getString(R.string.agenda_entry, title, detail));
         row.setFocusable(true);
         row.setOnClickListener(view -> tap.run());
-        agenda.addView(row);
+        return row;
     }
 
     private void openEvent(AgendaMonitor.Event event) {
@@ -281,12 +346,22 @@ final class AppScreens {
         Map<String, Integer> local = ranks.getOrDefault(country, Collections.emptyMap());
         Map<String, Integer> alternate = ranks.getOrDefault(other, Collections.emptyMap());
         Map<String, Integer> counts = !local.isEmpty() ? local : !alternate.isEmpty() ? alternate : initialRank;
-        List<AppCatalog.App> ranked = AppCatalog.ranked(apps, counts);
+        List<String> localOrder = rankOrders.getOrDefault(country, Collections.emptyList());
+        List<String> groupOrder = local == counts ? localOrder
+                : alternate == counts ? rankOrders.getOrDefault(other, Collections.emptyList())
+                : Collections.emptyList();
+        List<AppCatalog.App> ranked = AppCatalog.ranked(apps, counts, groupOrder);
         List<AppCatalog.App> favorites = Favorites.select(
-                local == counts ? ranked : AppCatalog.ranked(apps, local), local, starterFavorites);
+                local == counts ? ranked : AppCatalog.ranked(apps, local, localOrder), local, starterFavorites);
         if (!favorites.isEmpty()) {
             favoritesHeading = addSection(R.string.favorites, favorites, Favorites.VISIBLE_LIMIT,
                     expandedFavorites.contains(country), this::toggleFavorites);
+        }
+        if (favoritesOnly) {
+            if (favorites.isEmpty()) {
+                groups.addView(ui.text(R.string.no_favorites, 16, ZeroViews.MUTED));
+            }
+            return;
         }
 
         Map<HomeProfiles.Group, List<AppCatalog.App>> byGroup = new EnumMap<>(HomeProfiles.Group.class);
@@ -367,13 +442,27 @@ final class AppScreens {
     }
 
     private void renderDrawer() {
-        String query = normalize(search.getText().toString().trim());
+        AppSearch query = new AppSearch(search.getText().toString());
         List<AppCatalog.App> matches = new ArrayList<>();
+        List<AppCatalog.App> otherLayout = new ArrayList<>();
+        boolean hasCustomNames = false;
         for (AppCatalog.App app : apps) {
-            if (normalize(app.label()).contains(query)) {
-                matches.add(app);
+            String name = profiles.shortcutName(app);
+            hasCustomNames |= !name.equals(app.label());
+            switch (query.match(app.component().getPackageName(), app.label(), name)) {
+                case DIRECT -> matches.add(app);
+                case OTHER_LAYOUT -> otherLayout.add(app);
+                case NONE -> { }
             }
         }
+        if (matches.isEmpty()) {
+            matches = otherLayout;
+        }
+        if (hasCustomNames) {
+            Collator labels = Collator.getInstance(activity.getResources().getConfiguration().getLocales().get(0));
+            matches.sort((first, second) -> labels.compare(profiles.shortcutName(first), profiles.shortcutName(second)));
+        }
+        searchMatches = matches;
         results.removeAllViews();
         if (matches.isEmpty() && loaded) {
             results.addView(ui.text(R.string.no_search_results, 16, ZeroViews.MUTED));
@@ -396,16 +485,85 @@ final class AppScreens {
             Button label = ui.button(21, Color.WHITE);
             label.setSingleLine(true);
             label.setEllipsize(TextUtils.TruncateAt.END);
-            label.setText(app.label());
-            label.setContentDescription(app.label());
+            String name = profiles.shortcutName(app);
+            label.setText(name);
+            label.setContentDescription(name);
             label.setMinHeight(ui.dp(48));
             label.setMinimumHeight(ui.dp(48));
             label.setPaddingRelative(ui.dp(6), 0, ui.dp(8), 0);
             label.setBackground(ui.appCell());
             label.setOnClickListener(view -> open.accept(app));
+            label.setOnLongClickListener(view -> {
+                showShortcutMenu(app);
+                return true;
+            });
             cell = label;
         }
         row.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+    }
+
+    private void showShortcutMenu(AppCatalog.App app) {
+        String[] actions = {activity.getString(R.string.rename_shortcut), activity.getString(R.string.uninstall_app)};
+        new AlertDialog.Builder(activity)
+                .setTitle(profiles.shortcutName(app))
+                .setItems(actions, (dialog, choice) -> {
+                    if (choice == 0) {
+                        showRenameDialog(app);
+                    } else {
+                        uninstallApp(app);
+                    }
+                })
+                .show();
+    }
+
+    private void showRenameDialog(AppCatalog.App app) {
+        String currentName = profiles.shortcutName(app);
+        EditText name = new EditText(activity);
+        name.setSingleLine(true);
+        name.setHint(R.string.shortcut_name);
+        name.setText(currentName);
+        name.setSelectAllOnFocus(true);
+        LinearLayout form = ui.vertical();
+        form.setPaddingRelative(ui.dp(24), ui.dp(8), ui.dp(24), 0);
+        form.addView(name);
+        AlertDialog.Builder builder = new AlertDialog.Builder(activity)
+                .setTitle(R.string.rename_shortcut)
+                .setView(form)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.save_shortcut_name, null);
+        if (!currentName.equals(app.label())) {
+            builder.setNeutralButton(R.string.reset_shortcut_name, (dialog, which) -> renameShortcut(app, null));
+        }
+        AlertDialog dialog = builder.create();
+        dialog.setOnShowListener(ignored -> {
+            name.requestFocus();
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+                String updated = name.getText().toString().strip();
+                if (updated.isEmpty()) {
+                    name.setError(activity.getString(R.string.shortcut_name_required));
+                    return;
+                }
+                renameShortcut(app, updated.equals(app.label()) ? null : updated);
+                dialog.dismiss();
+            });
+        });
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        dialog.show();
+    }
+
+    private void renameShortcut(AppCatalog.App app, String name) {
+        profiles.setShortcutName(app, name);
+        renderHome();
+        renderDrawer();
+    }
+
+    private void uninstallApp(AppCatalog.App app) {
+        Uri target = Uri.fromParts("package", app.component().getPackageName(), null);
+        try {
+            activity.startActivity(new Intent(Intent.ACTION_DELETE, target));
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            Toast.makeText(activity, R.string.uninstall_unavailable, Toast.LENGTH_SHORT).show();
+        }
     }
 
     private ScrollView scroll() {
@@ -418,9 +576,5 @@ final class AppScreens {
         LinearLayout content = ui.vertical();
         content.setPaddingRelative(ui.dp(24), ui.dp(6), ui.dp(16), ui.dp(8));
         return content;
-    }
-
-    private static String normalize(String text) {
-        return text.toLowerCase(Locale.ROOT).replace('ё', 'е');
     }
 }

@@ -25,7 +25,8 @@ final class UsageHistory extends SQLiteOpenHelper {
     private static final int FAVORITE_CARRY = 5;
     private static final String INITIAL = "initial";
     record Ranking(Map<HomeProfiles.Country, Map<String, Integer>> countries,
-                   Map<String, Integer> initial, long nextRefreshAt) {}
+                   Map<String, Integer> initial,
+                   Map<HomeProfiles.Country, List<String>> orders, long nextRefreshAt) {}
     private record Mode(long since, String country) {}
     private record Open(String country, String packageName) {}
     private record Sample(Map<Long, Map<Open, Integer>> periods, String foreground) {}
@@ -65,8 +66,10 @@ final class UsageHistory extends SQLiteOpenHelper {
             collect(context, db, apps);
         }
         Map<HomeProfiles.Country, Map<String, Integer>> ranks = new EnumMap<>(HomeProfiles.Country.class);
+        Map<HomeProfiles.Country, List<String>> orders = new EnumMap<>(HomeProfiles.Country.class);
         for (HomeProfiles.Country country : HomeProfiles.Country.values()) {
             ranks.put(country, new HashMap<>());
+            orders.put(country, readOrder(db, country));
         }
         Map<String, Integer> initial = new HashMap<>();
         try (Cursor rows = db.rawQuery("SELECT country, package, opens FROM ranking", null)) {
@@ -79,7 +82,7 @@ final class UsageHistory extends SQLiteOpenHelper {
         }
         long period = Long.parseLong(getMetadata(db, "score_period_start", "0"));
         long nextRefresh = hasAccess && period > 0 ? period + PERIOD_MS + EVENT_DELAY_MS : 0;
-        return new Ranking(ranks, initial, nextRefresh);
+        return new Ranking(ranks, initial, orders, nextRefresh);
     }
 
     private void collect(Context context, SQLiteDatabase db, List<AppCatalog.App> apps) {
@@ -123,6 +126,15 @@ final class UsageHistory extends SQLiteOpenHelper {
             if (previousPeriod == 0) {
                 // Upgrade from lifetime counts without dropping the previously visible order.
                 resetLiveScores(db, apps, true);
+            }
+            if (getMetadata(db, "rank_order_initialized", "").isEmpty()) {
+                for (HomeProfiles.Country country : HomeProfiles.Country.values()) {
+                    if (readOrder(db, country).isEmpty()) {
+                        saveOrder(db, country, AppCatalog.ranked(
+                                apps, countryScores(db, country), Collections.emptyList()));
+                    }
+                }
+                writeMetadata(db, "rank_order_initialized", "1");
             }
             if (initial != null) {
                 addCounts(db, initial.periods().getOrDefault(0L, Collections.emptyMap()));
@@ -214,17 +226,13 @@ final class UsageHistory extends SQLiteOpenHelper {
     private void resetLiveScores(SQLiteDatabase db, List<AppCatalog.App> apps, boolean migration) {
         db.execSQL("DELETE FROM counts WHERE country <> ?", new Object[]{INITIAL});
         for (HomeProfiles.Country country : HomeProfiles.Country.values()) {
-            Map<String, Integer> scores = new HashMap<>();
-            try (Cursor rows = db.rawQuery("SELECT package, opens FROM ranking WHERE country = ?",
-                    new String[]{country.name()})) {
-                while (rows.moveToNext()) {
-                    scores.put(rows.getString(0), rows.getInt(1));
-                }
-            }
+            Map<String, Integer> scores = countryScores(db, country);
             if (migration && scores.isEmpty()) {
                 continue;
             }
-            List<AppCatalog.App> favorites = Favorites.select(AppCatalog.ranked(apps, scores), scores, false);
+            List<AppCatalog.App> ranked = AppCatalog.ranked(apps, scores, readOrder(db, country));
+            saveOrder(db, country, ranked);
+            List<AppCatalog.App> favorites = Favorites.select(ranked, scores, false);
             int limit = Math.min(favorites.size(), Favorites.VISIBLE_LIMIT);
             for (int i = 0; i < limit; i++) {
                 String name = favorites.get(i).component().getPackageName();
@@ -232,6 +240,34 @@ final class UsageHistory extends SQLiteOpenHelper {
                         new Object[]{country.name(), name, FAVORITE_CARRY});
             }
         }
+    }
+
+    private static Map<String, Integer> countryScores(SQLiteDatabase db, HomeProfiles.Country country) {
+        Map<String, Integer> scores = new HashMap<>();
+        try (Cursor rows = db.rawQuery("SELECT package, opens FROM ranking WHERE country = ?",
+                new String[]{country.name()})) {
+            while (rows.moveToNext()) {
+                scores.put(rows.getString(0), rows.getInt(1));
+            }
+        }
+        return scores;
+    }
+
+    private static List<String> readOrder(SQLiteDatabase db, HomeProfiles.Country country) {
+        String saved = getMetadata(db, "rank_order_" + country.name(), "");
+        return saved.isEmpty() ? Collections.emptyList() : List.of(saved.split("\n"));
+    }
+
+    private static void saveOrder(SQLiteDatabase db, HomeProfiles.Country country, List<AppCatalog.App> apps) {
+        List<String> packages = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (AppCatalog.App app : apps) {
+            String name = app.component().getPackageName();
+            if (seen.add(name)) {
+                packages.add(name);
+            }
+        }
+        writeMetadata(db, "rank_order_" + country.name(), String.join("\n", packages));
     }
 
     private void addCounts(SQLiteDatabase db, Map<Open, Integer> increments) {

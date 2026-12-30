@@ -142,7 +142,8 @@ final class AgendaMonitor {
             Log.w("ZeroAgenda", "Calendar access unavailable");
             return new Schedule(Collections.emptyList(), tomorrow);
         }
-        events.sort(Comparator.comparing(Event::allDay).reversed().thenComparingLong(Event::begin));
+        events.sort(Comparator.comparingLong(event ->
+                event.allDay() ? localMidnight(event.begin(), zone) : event.begin()));
         return new Schedule(events, refreshAt);
     }
 

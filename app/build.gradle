@@ -10,8 +10,8 @@ android {
         applicationId 'app.zerohome.launcher'
         minSdk 29
         targetSdk 35
-        versionCode 5
-        versionName '1.4'
+        versionCode 8
+        versionName '1.7'
         buildConfigField 'boolean', 'CALENDAR_ACCESS', 'true'
         buildConfigField 'boolean', 'REMINDER_ACCESS', 'true'
     }

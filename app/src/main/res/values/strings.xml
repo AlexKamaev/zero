@@ -22,13 +22,20 @@
     <string name="calculator">Calculator</string>
     <string name="chrome" translatable="false">Chrome</string>
     <string name="youtube" translatable="false">YouTube</string>
+    <string name="gmail" translatable="false">Gmail</string>
+    <string name="telegram" translatable="false">Telegram</string>
+    <string name="whatsapp" translatable="false">WhatsApp</string>
     <string name="gallery">Gallery</string>
     <string name="calendar_app">Calendar</string>
     <string name="phone">Phone</string>
     <string name="messages">Messages</string>
     <string name="favorites">Favorites</string>
+    <string name="favorites_only">Favorites only</string>
+    <string name="no_favorites">Open an app to start building your favorites.</string>
+    <string name="reset_dock">Restore shortcut order</string>
+    <string name="dock_reset">Shortcut order restored</string>
     <string name="agenda">Events and reminders</string>
-    <string name="calendar_upcoming">Upcoming events</string>
+    <string name="show_more_events">Show more events (%1$d)</string>
     <string name="tomorrow">Tomorrow</string>
     <string name="calendar_event">Calendar event</string>
     <string name="all_day">All day</string>
@@ -49,6 +56,13 @@
     <string name="launcher_settings">Zero settings</string>
     <string name="phone_settings">Phone settings</string>
     <string name="search_apps">Search apps</string>
+    <string name="rename_shortcut">Rename shortcut</string>
+    <string name="shortcut_name">Shortcut name</string>
+    <string name="save_shortcut_name">Save</string>
+    <string name="reset_shortcut_name">Reset name</string>
+    <string name="shortcut_name_required">Enter a name</string>
+    <string name="uninstall_app">Uninstall app</string>
+    <string name="uninstall_unavailable">Could not open the system uninstaller.</string>
     <string name="no_search_results">No matching apps</string>
     <string name="back">Back to home screen</string>
     <string name="country">Country</string>

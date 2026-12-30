@@ -11,6 +11,7 @@ import android.os.Process;
 import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -35,7 +36,11 @@ final class AppCatalog {
             if (packageName.equals(context.getPackageName())) {
                 continue;
             }
-            String label = resolved.loadLabel(packages).toString().trim();
+            String label = switch (packageName) {
+                case "com.google.android.apps.authenticator2" -> "Google Authenticator";
+                case "com.azure.authenticator" -> "Microsoft Authenticator";
+                default -> resolved.loadLabel(packages).toString().trim();
+            };
             apps.add(new App(new ComponentName(packageName, resolved.activityInfo.name),
                     label.isEmpty() ? packageName : label, resolved.activityInfo.applicationInfo.category));
         }
@@ -47,14 +52,20 @@ final class AppCatalog {
         return apps;
     }
 
-    static List<App> ranked(List<App> apps, Map<String, Integer> scores) {
-        if (scores.isEmpty()) {
+    static List<App> ranked(List<App> apps, Map<String, Integer> scores, List<String> previousOrder) {
+        if (scores.isEmpty() && previousOrder.isEmpty()) {
             return apps;
         }
+        Map<String, Integer> positions = new HashMap<>();
+        for (int i = 0; i < previousOrder.size(); i++) {
+            positions.put(previousOrder.get(i), i);
+        }
         List<App> ranked = new ArrayList<>(apps);
-        // The stable sort preserves the catalog's alphabetical order on ties.
-        ranked.sort(Comparator.comparingInt(
-                (App app) -> scores.getOrDefault(app.component().getPackageName(), 0)).reversed());
+        // Apps absent from the previous ranking keep their catalog order on ties.
+        ranked.sort(Comparator.<App>comparingInt(
+                app -> scores.getOrDefault(app.component().getPackageName(), 0)).reversed()
+                .thenComparingInt(app -> positions.getOrDefault(
+                        app.component().getPackageName(), Integer.MAX_VALUE)));
         return ranked;
     }
 }

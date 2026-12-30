@@ -111,6 +111,18 @@ final class QuickActions {
         launch(null, "com.google.android.youtube", R.string.youtube);
     }
 
+    void openGmail() {
+        launch(null, "com.google.android.gm", R.string.gmail);
+    }
+
+    void openTelegram() {
+        launch(null, "org.telegram.messenger", R.string.telegram);
+    }
+
+    void openWhatsApp() {
+        launch(null, "com.whatsapp", R.string.whatsapp);
+    }
+
     void openGallery() {
         launch(null, "com.sec.android.gallery3d", R.string.gallery);
     }

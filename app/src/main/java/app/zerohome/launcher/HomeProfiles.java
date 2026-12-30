@@ -44,6 +44,30 @@ final class HomeProfiles {
         return !preferences.contains("manual_country");
     }
 
+    String dockOrder() {
+        return preferences.getString("dock_order", "");
+    }
+
+    void saveDockOrder(String order) {
+        preferences.edit().putString("dock_order", order).apply();
+    }
+
+    boolean favoritesOnly() {
+        return preferences.getBoolean("favorites_only", false);
+    }
+
+    void setFavoritesOnly(boolean enabled) {
+        preferences.edit().putBoolean("favorites_only", enabled).apply();
+    }
+
+    String shortcutName(AppCatalog.App app) {
+        return preferences.getString("shortcut_name:" + app.component().flattenToString(), app.label());
+    }
+
+    void setShortcutName(AppCatalog.App app, String name) {
+        preferences.edit().putString("shortcut_name:" + app.component().flattenToString(), name).apply();
+    }
+
     boolean useStarterFavorites() {
         long now = System.currentTimeMillis();
         long started = preferences.getLong("favorites_start_at", 0);
